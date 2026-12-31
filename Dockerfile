@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build context: the repository root. Only go.mod and the non-test *.go files are needed
 # (see .dockerignore).
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 ARG TARGETOS=linux
 ARG TARGETARCH
 ARG VERSION=dev
