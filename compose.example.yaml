@@ -1,0 +1,44 @@
+# Homelab Overseer API: example Docker Compose deployment.
+#
+#   cp compose.example.yaml compose.yaml
+#   cp config.example.json config.json        # then describe your own services
+#   printf 'HOMELAB_TOKEN=%s\n' "$(openssl rand -hex 32)" > .env && chmod 600 .env
+#   docker compose up -d
+#
+# No port is published: put the API behind a TLS-terminating reverse proxy on the same
+# Docker network (see docs/deployment.md). Never expose it without TLS.
+services:
+  overseer-api:
+    image: ghcr.io/0x5ubt13/homelab-overseer:latest
+    # Or build from source instead of pulling the published image:
+    # build: .
+    container_name: overseer-api
+    environment:
+      # Read from .env next to this file (Compose loads it automatically).
+      HOMELAB_TOKEN: ${HOMELAB_TOKEN:?Set HOMELAB_TOKEN in .env}
+      HOMELAB_PROVIDER: live
+      HOMELAB_CONFIG: /config/overseer.json
+    volumes:
+      - ./config.json:/config/overseer.json:ro
+    # Lets probes reach services listening on the Docker host as host.docker.internal.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - proxy
+    # For local testing only (plain HTTP, loopback only; the iOS app will not connect to it):
+    # ports:
+    #   - "127.0.0.1:8080:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 128m
+    restart: unless-stopped
+
+networks:
+  # An existing network shared with your reverse proxy, created once with:
+  #   docker network create proxy
+  # The proxy then forwards to http://overseer-api:8080.
+  proxy:
+    external: true

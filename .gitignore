@@ -1,0 +1,22 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+config.json
+*.png
+
+# Build output
+/server
+/overseer
+/homelab-overseer
+/dist/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

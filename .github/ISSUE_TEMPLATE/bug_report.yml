@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in the API does not behave as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. **Do not report security vulnerabilities here**:
+        use [private vulnerability reporting](https://github.com/0x5ubt13/homelab-overseer/security/advisories/new) instead.
+
+        Never paste your token, `.env` file or real hostnames and addresses you would rather keep private.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The image tag or commit, and the version shown in the startup log line.
+      placeholder: "v0.1.0 / edge / commit abc1234"
+    validations:
+      required: true
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Provider
+      options:
+        - live
+        - simulated
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant configuration (redacted)
+      description: The affected service entries from your config file, with secrets and private addresses replaced.
+      render: json
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and responses
+      description: Container logs and the JSON response, if relevant.
+      render: text
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Host architecture and OS, Docker version, reverse proxy.
+      placeholder: "arm64, Debian 13, Docker 29, Caddy"

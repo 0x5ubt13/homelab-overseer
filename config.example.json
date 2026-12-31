@@ -1,0 +1,49 @@
+{
+  "prometheus": "http://prometheus:9090",
+  "services": [
+    {
+      "id": "homeserver",
+      "name": "Home server",
+      "host": "homeserver",
+      "check": {"type": "prometheus", "query": "up{job=\"node\"}"},
+      "metrics": {
+        "cpu": "100*(1-avg(rate(node_cpu_seconds_total{mode=\"idle\"}[5m])))",
+        "ram": "100*(1-node_memory_MemAvailable_bytes/node_memory_MemTotal_bytes)",
+        "disk": "100*(1-node_filesystem_avail_bytes{mountpoint=\"/\"}/node_filesystem_size_bytes{mountpoint=\"/\"})"
+      },
+      "events": [
+        {"id": "homeserver-temp", "query": "max(node_hwmon_temp_celsius)", "format": "CPU temperature: %.0f °C", "warnAbove": 80}
+      ]
+    },
+    {
+      "id": "web-app",
+      "name": "Web app",
+      "host": "homeserver",
+      "check": {
+        "type": "http",
+        "url": "http://192.168.1.10:8000/health",
+        "expectStatus": 200,
+        "json": [{"field": "status", "equals": "ok"}],
+        "degradedIf": [{"field": "checks.database", "notEquals": "ok", "message": "The database check is failing."}]
+      }
+    },
+    {
+      "id": "dns",
+      "name": "Local DNS",
+      "host": "192.168.1.10",
+      "check": {"type": "dns", "server": "192.168.1.10:53", "name": "homeserver.lan"}
+    },
+    {
+      "id": "ssh",
+      "name": "SSH",
+      "host": "homeserver",
+      "check": {"type": "tcp", "address": "192.168.1.10:22"}
+    },
+    {
+      "id": "prometheus",
+      "name": "Prometheus",
+      "host": "homeserver",
+      "check": {"type": "prometheus", "query": "up{job=\"prometheus\"}"}
+    }
+  ]
+}

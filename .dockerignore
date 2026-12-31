@@ -1,0 +1,6 @@
+# Only go.mod (and go.sum, if one ever exists) and the non-test Go sources are sent to the builder.
+*
+!go.mod
+!go.sum
+!*.go
+*_test.go
