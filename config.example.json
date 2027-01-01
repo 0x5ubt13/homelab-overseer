@@ -40,6 +40,12 @@
       "check": {"type": "tcp", "address": "192.168.1.10:22"}
     },
     {
+      "id": "homelab-cert",
+      "name": "HTTPS certificate",
+      "host": "homeserver",
+      "check": {"type": "tls", "address": "192.168.1.10:443", "serverName": "homelab.example.com", "warnDays": 21}
+    },
+    {
       "id": "prometheus",
       "name": "Prometheus",
       "host": "homeserver",

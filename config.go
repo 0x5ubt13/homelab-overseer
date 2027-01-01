@@ -39,6 +39,9 @@ import (
 //	            degradedIf                assertion that holds marks the service degraded (≤10 each)
 //	dns         server, name              resolve name through server (host:port); no answer ⇒ down
 //	tcp         address                   TCP connect to host:port
+//	tls         address, serverName,      TLS handshake with host:port, verified against the system roots
+//	            warnDays                  (SSL_CERT_FILE is honoured); SNI defaults to the address host;
+//	                                      expiring within warnDays (1–365, default 14) ⇒ degraded
 //
 // An assertion is {"field": "a.b.0.c", <one of "equals": scalar, "notEquals": scalar, "empty": bool>,
 // "message": optional event text}. "empty": true holds for missing, null, "", [] and {}.
@@ -52,6 +55,7 @@ const (
 	maxServices       = 100
 	maxServiceEvents  = 5
 	maxAssertions     = 10
+	defaultWarnDays   = 14
 )
 
 type Config struct {
@@ -77,6 +81,8 @@ type CheckConfig struct {
 	Server       string      `json:"server"`
 	Name         string      `json:"name"`
 	Address      string      `json:"address"`
+	ServerName   string      `json:"serverName"`
+	WarnDays     *int        `json:"warnDays"`
 }
 type MetricQueries struct {
 	CPU  string `json:"cpu"`
@@ -225,22 +231,30 @@ func reservedEventID(service, id string) bool {
 		return false
 	}
 	switch suffix {
-	case "probe", "prometheus", "query", "nodata", "value":
+	case "probe", "prometheus", "query", "nodata", "value", "cert":
 		return true
 	}
 	return strings.HasPrefix(suffix, "degraded-")
 }
 
+func (c CheckConfig) warnDays() int {
+	if c.WarnDays == nil {
+		return defaultWarnDays
+	}
+	return *c.WarnDays
+}
+
 func (c *CheckConfig) validate() error {
-	allowed := map[string]string{"prometheus": " query ", "http": " url hostHeader expectStatus json degradedIf ", "dns": " server name ", "tcp": " address "}[c.Type]
+	allowed := map[string]string{"prometheus": " query ", "http": " url hostHeader expectStatus json degradedIf ", "dns": " server name ", "tcp": " address ", "tls": " address serverName warnDays "}[c.Type]
 	if allowed == "" {
-		return errors.New("type: must be one of prometheus, http, dns, tcp")
+		return errors.New("type: must be one of prometheus, http, dns, tcp, tls")
 	}
 	for _, f := range []struct {
 		name string
 		set  bool
 	}{{"query", c.Query != ""}, {"url", c.URL != ""}, {"hostHeader", c.HostHeader != ""}, {"expectStatus", c.ExpectStatus != 0},
-		{"json", c.JSON != nil}, {"degradedIf", c.DegradedIf != nil}, {"server", c.Server != ""}, {"name", c.Name != ""}, {"address", c.Address != ""}} {
+		{"json", c.JSON != nil}, {"degradedIf", c.DegradedIf != nil}, {"server", c.Server != ""}, {"name", c.Name != ""}, {"address", c.Address != ""},
+		{"serverName", c.ServerName != ""}, {"warnDays", c.WarnDays != nil}} {
 		if f.set && !strings.Contains(allowed, " "+f.name+" ") {
 			return fmt.Errorf("%s: not valid for type %q", f.name, c.Type)
 		}
@@ -278,6 +292,15 @@ func (c *CheckConfig) validate() error {
 	case "tcp":
 		if !validHostPort(c.Address) {
 			return errors.New("address: must be host:port")
+		}
+	case "tls":
+		switch {
+		case !validHostPort(c.Address):
+			return errors.New("address: must be host:port")
+		case c.ServerName != "" && !validDNSName(c.ServerName):
+			return errors.New("serverName: must be a DNS name (not an IP address)")
+		case c.WarnDays != nil && (*c.WarnDays < 1 || *c.WarnDays > 365):
+			return errors.New("warnDays: must be 1–365")
 		}
 	}
 	return nil

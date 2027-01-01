@@ -78,12 +78,14 @@ What the API does to keep that boundary small (each point reflects the code):
   they are sent. Responses carry `Cache-Control: no-store` and
   `X-Content-Type-Options: nosniff`.
 - **Read-only probes:** probes are limited to Prometheus instant queries, HTTP
-  `GET`, DNS lookups and TCP connects. Targets come only from the configuration
+  `GET`, DNS lookups, TCP connects and TLS handshakes (no application data is
+  sent). Targets come only from the configuration
   file; nothing from an incoming request reaches a probe.
 - **Probe limits:** all probes in a snapshot share a 2-second deadline and at
   most 16 run at once. HTTP probes never follow redirects, ignore proxy
   environment variables, read at most 1 MiB of body and 64 KiB of headers, and
-  verify TLS certificates (there is no option to skip verification). DNS checks
+  verify TLS certificates; `tls` checks verify the chain and name the same way
+  (there is no option to skip verification anywhere). DNS checks
   query only the configured server, using a fully qualified name.
 - **No host access:** no Docker socket, no command execution, no writes. The
   files the API reads are its configuration and the CA certificates used to
@@ -100,6 +102,9 @@ What the API does to keep that boundary small (each point reflects the code):
   (`CGO_ENABLED=0`, `-trimpath`) and runs as the unprivileged user `65532`.
   `compose.example.yaml` adds `read_only: true`, `cap_drop: [ALL]`,
   `no-new-privileges`, process and memory limits, and publishes no ports.
+- **Dependencies:** the only third-party Go module is
+  `github.com/skip2/go-qrcode`, used solely to draw pairing QR codes; its checksum
+  is pinned in `go.sum` and verified at build time.
 
 Not provided by the API itself: TLS (terminate it at a reverse proxy or
 Tailscale), per-client tokens or scopes, and audit logging.
@@ -115,8 +120,11 @@ Tailscale), per-client tokens or scopes, and audit logging.
 - **Use a strong, random token**, e.g. `openssl rand -hex 32`, stored in a `.env`
   file with mode `0600` that is never committed. Store a copy in a password
   manager.
-- **Treat the pairing QR code as the token.** Generate it locally, scan it, then
-  delete the image.
+- **Treat the pairing QR code as the token.** Generate it locally (for example
+  with `docker exec overseer-api /server pair --url …`), scan it, then clear the
+  screen and scrollback or delete the image. The `pair` command never logs the
+  token, and its PNG output is created with mode `0600` and never overwrites an
+  existing file.
 - **Keep the container on a private Docker network** shared only with the
   reverse proxy. Other containers on that network can reach the API; network
   membership is not authentication.
@@ -132,5 +140,7 @@ code) and from time to time otherwise:
 2. Replace `HOMELAB_TOKEN` in your `.env` file.
 3. Recreate the container: `docker compose up -d --force-recreate overseer-api`.
    The old token stops working as soon as the new process starts.
-4. Generate a new pairing QR code and scan it in the app (or paste the new token
-   in the app's settings). Delete the QR image afterwards.
+4. Generate a new pairing QR code
+   (`docker exec overseer-api /server pair --url https://<your-hostname>`) and
+   scan it in the app (or paste the new token in the app's settings). Clear the
+   screen and scrollback, or delete the QR image, afterwards.

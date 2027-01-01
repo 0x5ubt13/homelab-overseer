@@ -262,9 +262,16 @@ func parseLimit(r *http.Request, list bool) (int, error) {
 // Set at build time with -ldflags "-X main.version=v1.2.3".
 var version = "dev"
 
+func validToken(token string) bool {
+	return len(token) >= 32 && len(token) <= 256 && !strings.ContainsAny(token, " \t\r\n")
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "pair" {
+		os.Exit(runPair(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	}
 	token := os.Getenv("HOMELAB_TOKEN")
-	if len(token) < 32 || len(token) > 256 || strings.ContainsAny(token, " \t\r\n") {
+	if !validToken(token) {
 		log.Fatal("HOMELAB_TOKEN must contain 32–256 non-whitespace characters")
 	}
 	addr := os.Getenv("HOMELAB_ADDR")

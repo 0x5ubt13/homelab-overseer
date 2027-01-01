@@ -1,12 +1,13 @@
 # syntax=docker/dockerfile:1
-# Build context: the repository root. Only go.mod and the non-test *.go files are needed
-# (see .dockerignore).
+# Build context: the repository root. Only go.mod, go.sum and the non-test *.go files are
+# needed (see .dockerignore).
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 ARG TARGETOS=linux
 ARG TARGETARCH
 ARG VERSION=dev
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
 COPY *.go ./
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /server .

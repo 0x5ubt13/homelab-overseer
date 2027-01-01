@@ -15,9 +15,12 @@ contributions are very welcome but reviews may take a little while.
 
 ## Ground rules
 
-- **Standard library only.** The API has no third-party Go dependencies, and that
-  is deliberate: it keeps the attack surface and the supply chain small. Pull
-  requests that add a module dependency will not be merged.
+- **Standard library first.** The only third-party Go dependency is
+  [`github.com/skip2/go-qrcode`](https://github.com/skip2/go-qrcode) (MIT), used
+  solely by the `pair` command to draw QR codes. That is deliberate: it keeps the
+  attack surface and the supply chain small. A new module dependency needs a clear
+  justification in its issue (why the standard library is not enough, its licence,
+  maintenance and transitive dependencies) and is the exception, not the rule.
 - **Read-only.** The API observes; it never changes anything on the hosts or
   services it monitors, never executes commands and never needs the Docker socket.
 - **Nothing from a request reaches a probe.** Probe targets come only from the
