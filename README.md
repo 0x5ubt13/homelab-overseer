@@ -8,10 +8,10 @@ A small, self-hosted, read-only status API for your homelab, and the server half
 of **Homelab Overseer**, a free iPhone app (App Store: coming soon).
 
 It runs in Docker next to your services, checks them on demand (Prometheus
-queries, HTTP, DNS and TCP), applies a few deterministic alert rules and serves
-a JSON snapshot to the app over HTTPS. That's all it does: no agents, no
-database, no Docker socket, no commands on your hosts and no third-party Go
-dependencies.
+queries, HTTP, DNS, TCP and TLS certificates), applies a few deterministic alert
+rules and serves a JSON snapshot to the app over HTTPS. That's all it does: no
+agents, no database, no Docker socket, no commands on your hosts, and one small
+Go dependency, for QR codes.
 
 > This is a hobby project. It works for me, it is tested, and I have tried to
 > make it safe by default, but please read [SECURITY.md](SECURITY.md) before
@@ -20,7 +20,7 @@ dependencies.
 ## How it fits together
 
 ```
-iPhone app ──HTTPS + bearer token──▶ your reverse proxy ──HTTP──▶ this API ──▶ Prometheus, HTTP, DNS, TCP
+iPhone app ──HTTPS + bearer token──▶ your reverse proxy ──HTTP──▶ this API ──▶ Prometheus, HTTP, DNS, TCP, TLS
 ```
 
 - You pair the app once by scanning a QR code containing your server's URL and
@@ -35,7 +35,9 @@ iPhone app ──HTTPS + bearer token──▶ your reverse proxy ──HTTP─�
 
 - **Checks:** `prometheus` (instant query, `1` = healthy, `0` = down), `http`
   (status code, JSON body assertions and "degraded if" conditions), `dns`
-  (resolve a name through a specific server) and `tcp` (connect).
+  (resolve a name through a specific server), `tcp` (connect) and `tls`
+  (certificate validity and expiry: degraded when it expires within a
+  configurable number of days).
 - **Metrics:** optional CPU, RAM and disk percentages per service from Prometheus,
   plus up to five custom events (temperatures, queue lengths…) with warning
   thresholds.
@@ -46,6 +48,7 @@ iPhone app ──HTTPS + bearer token──▶ your reverse proxy ──HTTP─�
   everywhere, strict configuration validation at start-up.
 - **Small:** a static binary in a `scratch` image for `linux/amd64` and
   `linux/arm64` (a Raspberry Pi is plenty), running as a non-root user.
+- **Pairing:** `/server pair` prints the app's pairing QR code in your terminal.
 - A `simulated` mode with clearly labelled sample data, for trying things out.
 
 ## Quick start
@@ -74,6 +77,19 @@ docker compose logs overseer-api
 
 Then point your reverse proxy at `http://overseer-api:8080` and check
 `https://<your-hostname>/healthz` returns `{"status":"ok"}`.
+
+### Pair the app
+
+Print the pairing QR code in your terminal and scan it with the app
+(**Pair with QR Code**):
+
+```sh
+docker exec overseer-api /server pair --url https://<your-hostname>
+```
+
+The container already has the token, so you never type it. The code *is* the
+credential: clear the screen (and the terminal's scrollback) once the app is
+paired. See [Pairing the app](#pairing-the-app) for details.
 
 To try it locally first, uncomment the `127.0.0.1:8080:8080` port in
 `compose.yaml` (and set `HOMELAB_PROVIDER: simulated` if you just want sample
@@ -163,7 +179,28 @@ The app pairs by scanning a QR code whose content is this JSON:
 - The app shows the host and asks you to confirm before saving the token.
 
 Generate the code **locally**; never paste the token into an online QR
-generator. With [`qrencode`](https://fukuchi.org/works/qrencode/) (packaged as
+generator. The easiest way is the built-in `pair` command, which reads
+`HOMELAB_TOKEN` from the environment, validates the URL and token exactly as the
+app does and prints the code with half-block characters (error correction level
+M, with a quiet zone):
+
+```sh
+docker exec overseer-api /server pair --url https://homelab.example.com
+```
+
+The warning it prints goes to standard error and never contains the token. To
+write a PNG instead (mode `0600`; an existing file or symlink is never
+overwritten), run the binary outside the container, where it can write a file
+(the container's file system is read-only):
+
+```sh
+set -a; . ./.env; set +a     # loads HOMELAB_TOKEN without typing it
+go run github.com/0x5ubt13/homelab-overseer@latest pair --url https://homelab.example.com --png pairing.png
+```
+
+Delete the file once you have scanned it.
+
+Alternatively, with [`qrencode`](https://fukuchi.org/works/qrencode/) (packaged as
 `qrencode` on Debian/Ubuntu, Fedora, Arch, Alpine and Homebrew):
 
 ```sh
@@ -208,7 +245,9 @@ to report a vulnerability privately.
 
 ## Development
 
-Requires the Go version in [go.mod](go.mod). Standard library only.
+Requires the Go version in [go.mod](go.mod). Standard library only, apart from
+[`github.com/skip2/go-qrcode`](https://github.com/skip2/go-qrcode) (MIT) for the
+`pair` command.
 
 ```sh
 gofmt -l .                  # should print nothing

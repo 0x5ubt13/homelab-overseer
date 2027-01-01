@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +38,7 @@ type LiveProvider struct {
 	client  *http.Client
 	lookup  func(ctx context.Context, server, name string) ([]string, error)
 	dial    func(ctx context.Context, network, address string) (net.Conn, error)
+	roots   *x509.CertPool // nil: system roots (tests inject their own)
 	timeout time.Duration
 	now     func() time.Time
 }
@@ -257,6 +260,8 @@ func (p *LiveProvider) probe(ctx context.Context, s ServiceConfig) probeResult {
 		status, events = p.probeDNS(ctx, s.ID, c)
 	case "tcp":
 		status, events = p.probeTCP(ctx, s.ID, c)
+	case "tls":
+		status, events = p.probeTLS(ctx, s.ID, c)
 	default:
 		status = "unknown"
 	}
@@ -321,6 +326,105 @@ func (p *LiveProvider) probeTCP(ctx context.Context, id string, c CheckConfig) (
 	}
 	_ = conn.Close()
 	return "healthy", nil
+}
+
+// tlsFailure carries a fixed, short reason out of the handshake's verification callback.
+type tlsFailure string
+
+func (e tlsFailure) Error() string { return string(e) }
+
+// Verifies exactly as crypto/tls would (chain to the roots, then the name), but inside
+// VerifyConnection so the leaf is still available to report its expiry when verification
+// fails. No application data is ever sent.
+func (p *LiveProvider) probeTLS(ctx context.Context, id string, c CheckConfig) (string, []Event) {
+	host, _, _ := net.SplitHostPort(c.Address)
+	name := c.ServerName
+	if name == "" {
+		name = host
+	}
+	conn, err := p.dial(ctx, "tcp", c.Address)
+	if err != nil {
+		if reason := describe(err); reason == "timeout" {
+			return failed(id, "TLS check failed: timeout.")
+		}
+		return failed(id, "TLS check failed: connection failed.")
+	}
+	defer conn.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	now := p.now()
+	var leaf *x509.Certificate
+	client := tls.Client(conn, &tls.Config{
+		ServerName:         name,
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: true, // replaced by VerifyConnection below, which always runs
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return tlsFailure("handshake failed")
+			}
+			leaf = cs.PeerCertificates[0]
+			switch {
+			case now.After(leaf.NotAfter):
+				return tlsFailure("certificate expired")
+			case now.Before(leaf.NotBefore):
+				return tlsFailure("certificate not yet valid")
+			}
+			intermediates := x509.NewCertPool()
+			for _, cert := range cs.PeerCertificates[1:] {
+				intermediates.AddCert(cert)
+			}
+			_, err := leaf.Verify(x509.VerifyOptions{DNSName: name, Roots: p.roots, Intermediates: intermediates, CurrentTime: now})
+			var hostErr x509.HostnameError
+			var invalid x509.CertificateInvalidError
+			switch {
+			case err == nil:
+				return nil
+			case errors.As(err, &hostErr):
+				return tlsFailure("name mismatch")
+			case errors.As(err, &invalid) && invalid.Reason == x509.Expired:
+				return tlsFailure("certificate expired") // an expired intermediate
+			}
+			return tlsFailure("untrusted certificate")
+		},
+	})
+	err = client.HandshakeContext(ctx)
+	var events []Event
+	if leaf != nil {
+		date := leaf.NotAfter.UTC().Format(time.DateOnly)
+		msg := "Certificate valid until " + date + "."
+		if now.After(leaf.NotAfter) {
+			msg = "Certificate expired on " + date + "."
+		}
+		events = []Event{{ID: id + "-cert", Message: msg}}
+	}
+	if err != nil {
+		var reason tlsFailure
+		switch {
+		case errors.As(err, &reason):
+		case errors.Is(err, context.DeadlineExceeded) || describe(err) == "timeout":
+			reason = "timeout"
+		default:
+			reason = "handshake failed"
+		}
+		status, probe := failed(id, "TLS check failed: "+string(reason)+".")
+		return status, append(probe, events...)
+	}
+	_ = client.Close()
+	left := leaf.NotAfter.Sub(now)
+	if left > time.Duration(c.warnDays())*24*time.Hour {
+		return "healthy", events
+	}
+	days := int(left / (24 * time.Hour))
+	when := "in " + strconv.Itoa(days) + " days"
+	switch days {
+	case 0:
+		when = "within a day"
+	case 1:
+		when = "in 1 day"
+	}
+	events[0].Message = "Certificate expires " + when + " (" + leaf.NotAfter.UTC().Format(time.DateOnly) + ")."
+	return "degraded", events
 }
 
 // Bodies are bounded, redirects are not followed and unexpected statuses are errors

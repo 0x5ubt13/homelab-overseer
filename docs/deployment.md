@@ -189,17 +189,26 @@ regularly and watch the proxy's logs.
 ## Pairing the app
 
 Once `https://<your-hostname>/healthz` answers from the phone's network, pair the
-app by scanning a QR code that contains the URL and the token. See
-[Pairing](../README.md#pairing-the-app) in the README for the payload format and
-how to generate the code locally.
+app by scanning a QR code that contains the URL and the token. The container
+prints one in your terminal:
+
+```sh
+docker exec overseer-api /server pair --url https://<your-hostname>
+```
+
+Clear the screen and the terminal's scrollback once the app is paired: anyone
+with the code has the token. See [Pairing](../README.md#pairing-the-app) in the
+README for the payload format and other ways to generate the code locally.
 
 ## Rotating the token
 
 1. `printf 'HOMELAB_TOKEN=%s\n' "$(openssl rand -hex 32)" > .env`
 2. `docker compose up -d --force-recreate overseer-api` — the old token stops
    working immediately.
-3. Re-pair the app with a new QR code (or paste the new token into the app's
-   settings), then delete the QR image.
+3. Re-pair the app: run
+   `docker exec overseer-api /server pair --url https://<your-hostname>`, scan the
+   new code (or paste the new token into the app's settings), then clear the
+   screen and scrollback (or delete the QR image if you wrote one).
 
 ## Upgrading
 
@@ -237,5 +246,8 @@ deliberately is safer for something that holds a credential.
 | `422 limit_too_small` | The client asked for fewer services than are configured (`?limit=`). |
 | A service is `down` with `unreachable` | The container cannot reach the target: check the network, `host.docker.internal` and host firewall. |
 | `https://` probe fails although the site works | The certificate is not trusted by the public CA roots; mount your CA and set `SSL_CERT_FILE`. |
+| A `tls` check reports `untrusted certificate` | As above: the certificate was issued by a private CA. Mount it and set `SSL_CERT_FILE`. |
+| A `tls` check reports `name mismatch` | The certificate does not cover the name checked: set `serverName` to the public hostname when `address` is an internal name or IP. |
+| `pair` says the URL is invalid | Use the bare origin, `https://host` or `https://host:port`, without a path, query, fragment or credentials. |
 | All Prometheus-based services are `unknown` | Prometheus is not reachable from the container at the configured `prometheus` URL. |
 | The app refuses to connect | The URL is not HTTPS, the certificate is not publicly trusted, or the proxy answers with a redirect. |

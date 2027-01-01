@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
+### Added
+
+- `pair` command (`/server pair --url https://host[:port]`, also runnable with
+  `docker exec`) that prints the app's pairing QR code to the terminal, or writes it
+  to a new PNG file with `--png`. It validates the URL and token as the app does and
+  warns that the code contains a reusable credential.
+- `tls` check type: verifies the certificate chain and name of a TLS endpoint and
+  reports its expiry date; `degraded` when it expires within `warnDays` (default 14),
+  `down` when it is expired, not yet valid, untrusted, for another name or
+  unreachable. Private certificate authorities are trusted through `SSL_CERT_FILE`.
+
+### Changed
+
+- The module now has one third-party dependency, `github.com/skip2/go-qrcode` (MIT),
+  used only by the `pair` command; `go.sum` is committed and the Docker build
+  downloads and verifies modules.
+
 ## [0.1.0] - 2026-12-31
 
 First public release.
@@ -31,4 +50,5 @@ First public release.
 - Example Docker Compose file, configuration reference and deployment guide.
 
 [Unreleased]: https://github.com/0x5ubt13/homelab-overseer/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/0x5ubt13/homelab-overseer/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/0x5ubt13/homelab-overseer/releases/tag/v0.1.0

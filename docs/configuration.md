@@ -11,7 +11,7 @@ JSON file describing the services to monitor.
 | `HOMELAB_PROVIDER` | `simulated` | `simulated` serves fixed sample data (labelled `"source": "simulated"`); `live` runs the probes in the configuration file. Any other value stops the server. |
 | `HOMELAB_CONFIG` | `/config/overseer.json` | Path to the configuration file. Only read when `HOMELAB_PROVIDER=live`. |
 | `HOMELAB_ADDR` | `127.0.0.1:8080` | Listen address. The container image sets `0.0.0.0:8080`. |
-| `SSL_CERT_FILE`, `SSL_CERT_DIR` | *(system)* | Standard Go variables to trust a private CA for `https://` probe URLs (mount the file into the container). |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR` | *(system)* | Standard Go variables to trust a private CA for `https://` probe URLs and `tls` checks (mount the file into the container). |
 
 The server refuses to start if the token or the configuration file is invalid,
 and the error names the offending field without echoing its value.
@@ -154,6 +154,34 @@ with an event `<id>-probe`.
 {"type": "tcp", "address": "192.168.1.10:22"}
 ```
 
+### `tls`
+
+| Field | Rules |
+| --- | --- |
+| `address` | Required `host:port`, port 1–65535. |
+| `serverName` | Optional DNS name (not an IP address) sent as SNI and checked against the certificate. Default: the host of `address`. Set it when `address` is an internal name or IP, e.g. `host.docker.internal:443` behind a reverse proxy. |
+| `warnDays` | Optional, 1–365, default 14. A valid certificate that expires within this many days makes the service `degraded`. |
+
+The probe performs a TLS handshake within the shared deadline, sends no
+application data and closes the connection. The certificate chain is verified
+as for `https://` URLs: against the system CA roots, and the certificate must
+cover the server name and be within its validity period. There is deliberately
+no option to skip verification; if you use a private CA, mount its certificate
+and set `SSL_CERT_FILE` (see [Environment variables](#environment-variables)).
+
+| Result | Status | Events |
+| --- | --- | --- |
+| valid, expires in more than `warnDays` | `healthy` | `<id>-cert`: `Certificate valid until 2027-03-30.` |
+| valid, expires within `warnDays` | `degraded` | `<id>-cert`: `Certificate expires in 9 days (2027-03-30).` |
+| expired, not yet valid, untrusted or for another name | `down` | `<id>-probe`: `TLS check failed: certificate expired.` (or `certificate not yet valid`, `untrusted certificate`, `name mismatch`), and `<id>-cert` with the expiry date |
+| no certificate obtained | `down` | `<id>-probe`: `TLS check failed: connection failed.` (or `timeout`, `handshake failed`) |
+
+Dates are in UTC. Messages are fixed texts: raw errors are never reported.
+
+```json
+{"type": "tls", "address": "host.docker.internal:443", "serverName": "homelab.example.com", "warnDays": 21}
+```
+
 ### Assertions
 
 Used by `json` and `degradedIf` in `http` checks.
@@ -215,7 +243,7 @@ so that each query returns exactly one series.
 
 | Field | Rules |
 | --- | --- |
-| `id` | Required, same pattern as service IDs, unique within the service. IDs reserved for probe events are rejected: `<service id>-probe`, `-prometheus`, `-query`, `-nodata`, `-value` and `-degraded-…`. |
+| `id` | Required, same pattern as service IDs, unique within the service. IDs reserved for probe events are rejected: `<service id>-probe`, `-prometheus`, `-query`, `-nodata`, `-value`, `-cert` and `-degraded-…`. |
 | `query` | Required single-line PromQL query (≤ 1,024 characters) returning one series. |
 | `format` | Required, ≤ 128 characters, with exactly one value verb: `%v`, `%f` or `%.Nf` (N = 0–9). Write `%%` for a literal percent sign. |
 | `warnAbove` | Optional number. When the value is at or above it, ` (warning: at or above <n>)` is appended. |
